@@ -1,5 +1,7 @@
 extends Node
 
+var ai_player := false
+
 # Example data structure for your squad
 var squad_members: Array[Actor] = []
 

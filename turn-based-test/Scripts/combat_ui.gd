@@ -26,7 +26,7 @@ var phase_label: Label = null
 var _cards_shifted := false
 var _attack_presentation_active := false
 var _card_slide_tween: Tween = null
-var _enemy_turn_active := false
+var _ai_turn_active := false
 
 func get_ui_margins() -> Vector2:
 	return Vector2(QUEUE_PANEL_HEIGHT, DOCK_MARGIN + DOCK_HEIGHT + 8.0 + UnitCard.CARD_SIZE.y + 16.0)
@@ -286,7 +286,8 @@ func _set_target_presented(presented: bool) -> void:
 # MARK: - Player stats / skill buttons
 func update_player_stats(actor: Actor) -> void:
 	current_actor = actor
-	_enemy_turn_active = false
+	_ai_turn_active = false
+	end_turn_button.visible = true
 	player_card.visible = true           # 🆕 карточка игрока снова видна
 	if not _attack_presentation_active:
 		target_card.visible = false
@@ -379,7 +380,7 @@ func _on_skill_pressed(skill: SkillData) -> void:
 
 # MARK: - Target card
 func update_target_stats(target: Actor) -> void:
-	if _attack_presentation_active or _enemy_turn_active: return
+	if _attack_presentation_active or _ai_turn_active: return
 	if target == null or not is_instance_valid(target):
 		clear_target_stats(); return
 	target_card.bind(target)
@@ -389,7 +390,7 @@ func update_target_stats(target: Actor) -> void:
 		create_tween().tween_property(target_card, "modulate:a", 1.0, 0.15)
 
 func clear_target_stats() -> void:
-	if _attack_presentation_active or _enemy_turn_active: return
+	if _attack_presentation_active or _ai_turn_active: return
 	if target_card.visible:
 		var t := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 		t.tween_property(target_card, "modulate:a", 0.0, 0.12)
@@ -413,23 +414,27 @@ func dismiss_attack_presentation() -> void:
 	_attack_presentation_active = false
 	_set_target_presented(false)
 	await get_tree().create_timer(0.2).timeout
-	if _enemy_turn_active and is_instance_valid(current_actor):
-		player_card.visible = false      # 🆕 враг ещё ходит — карточка игрока скрыта
-		target_card.bind(current_actor)
-		target_card.visible = true
-		target_card.modulate.a = 1.0
+	if _attack_presentation_active:
+		return
+	if _ai_turn_active and is_instance_valid(current_actor):
+		_show_ai_card(current_actor)
 	else:
 		target_card.visible = false
 
-func show_enemy_turn(actor: Actor) -> void:
+func show_ai_turn(actor: Actor) -> void:
 	current_actor = actor
-	_enemy_turn_active = true
-	player_card.visible = false          # 🆕 пустая карточка игрока не нужна
+	_ai_turn_active = true
 	skill_container.visible = false
 	end_turn_button.disabled = true
-	phase_label.text = "🤖 ENEMY TURN"
+	end_turn_button.visible = not SquadManager.ai_player
+	phase_label.text = "🤖 ALLY TURN" if actor.is_friendly else "🤖 ENEMY TURN"
 	_refresh_turn_queue()
 	if not _attack_presentation_active:
-		target_card.bind(actor)
-		target_card.visible = true
-		target_card.modulate.a = 1.0
+		_show_ai_card(actor)
+
+func _show_ai_card(actor: Actor) -> void:
+	player_card.visible = actor.is_friendly
+	target_card.visible = not actor.is_friendly
+	var card := player_card if actor.is_friendly else target_card
+	card.bind(actor)
+	card.modulate.a = 1.0
