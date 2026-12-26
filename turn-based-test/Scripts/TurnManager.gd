@@ -135,6 +135,8 @@ func _advance_turn() -> void:
 	selected_skill = null
 	Input.set_custom_mouse_cursor(CURSOR_DEFAULT, Input.CURSOR_ARROW, CURSOR_HOTSPOT)
 
+	if friendly_actors.is_empty() or enemy_actors.is_empty():
+		return
 	if turn_queue.is_empty():
 		_start_new_round()
 		return
@@ -153,7 +155,7 @@ func _advance_turn() -> void:
 	actor_start_global_pos = current_actor.global_position
 	turn_queue_changed.emit()
 
-	if current_actor.is_friendly:
+	if _is_human_turn():
 		print("⚔️ Ваш ход: %s (Init: %d)" % [current_actor.name, _get_actor_initiative(current_actor)])
 		turn_changed.emit(true)
 		if combat_ui and combat_ui.has_method("update_phase_indicator"):
@@ -169,21 +171,30 @@ func _advance_turn() -> void:
 		else:
 			_highlight_available_moves(current_actor)
 	else:
-		print("🤖 Ход врага: %s (Init: %d)" % [current_actor.name, _get_actor_initiative(current_actor)])
+		var acting_unit := current_actor
+		print("🤖 AI: %s (Init: %d)" % [acting_unit.name, _get_actor_initiative(acting_unit)])
 		turn_changed.emit(false)
-		# 🆕 Показываем активного врага в ПРАВОЙ карточке, навыки скрыты
-		if combat_ui and combat_ui.has_method("show_enemy_turn"):
-			combat_ui.show_enemy_turn(current_actor)
+		if combat_ui and combat_ui.has_method("show_ai_turn"):
+			combat_ui.show_ai_turn(acting_unit)
 		await get_tree().create_timer(0.4).timeout
-		await _execute_ai_turn(current_actor)
-		_complete_actor_turn()
+		if not is_instance_valid(acting_unit) or current_actor != acting_unit:
+			return
+		await _execute_ai_turn(acting_unit)
+		# A lethal reaction already advances the queue in _on_actor_died.
+		if is_instance_valid(acting_unit) and current_actor == acting_unit:
+			_complete_actor_turn()
+
+func _is_human_turn() -> bool:
+	return is_instance_valid(current_actor) and current_actor.is_friendly and not SquadManager.ai_player
 
 func request_end_turn() -> void:
-	if current_actor and current_actor.is_friendly and not is_processing_move:
+	if _is_human_turn() and not is_processing_move:
 		_complete_actor_turn()
 		
 # MARK: - Input Handling
 func _unhandled_input(event: InputEvent) -> void:
+	if not _is_human_turn():
+		return
 	if event is InputEventMouseMotion:
 		_update_hover_stats()
 		if tile_map:
@@ -193,7 +204,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event is InputEventKey and event.pressed and not event.is_echo():
 		if event.keycode == KEY_SPACE:
-			if current_actor and current_actor.is_friendly and not is_processing_move:
+			if not is_processing_move:
 				if current_phase == Phase.MOVE:
 					_switch_to_attack_phase()
 				elif current_phase == Phase.ATTACK:
@@ -201,11 +212,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 
 		if event.keycode == KEY_E or event.is_action_pressed("end_turn"):
-			if current_actor and current_actor.is_friendly and not is_processing_move:
-				_complete_actor_turn()
+			request_end_turn()
 			return
 
-	if Engine.is_editor_hint() or is_processing_move or not current_actor or not current_actor.is_friendly:
+	if Engine.is_editor_hint() or is_processing_move:
 		return
 
 	if event is InputEventMouseButton and event.pressed:
@@ -231,7 +241,7 @@ func _can_actor_act(actor: Actor) -> bool:
 
 # MARK: - Action Handlers
 func _cancel_current_action() -> void:
-	if current_actor and current_actor.is_friendly:
+	if _is_human_turn():
 		# RESTORED: drop any pending move-style skill destination so a stale cell
 		# can never leak into the next cast.
 		if selected_skill and selected_skill.has_meta("ironclad_destination"):
@@ -252,7 +262,7 @@ func _cancel_current_action() -> void:
 				_highlight_available_moves(current_actor)
 
 func _handle_left_click(target_cell: Vector2i) -> void:
-	if not current_actor or not current_actor.is_friendly:
+	if not _is_human_turn():
 		return
 
 	if current_phase == Phase.MOVE:
@@ -344,11 +354,15 @@ func _complete_actor_turn() -> void:
 
 # MARK: - Skill Handling
 func _on_basic_attack_selected() -> void:
+	if not _is_human_turn():
+		return
 	selected_skill = null
-	if current_phase == Phase.MOVE and current_actor and current_actor.is_friendly:
+	if current_phase == Phase.MOVE:
 		_switch_to_attack_phase()
 
 func _on_skill_selected(skill: SkillData) -> void:
+	if not _is_human_turn():
+		return
 	if current_actor and skill != null and skill.blocked_by_disarm and not _can_actor_attack(current_actor):
 		print("🚫 %s is disarmed and cannot use %s" % [current_actor.name, skill.display_name])
 		return
@@ -359,7 +373,7 @@ func _on_skill_selected(skill: SkillData) -> void:
 		return
 
 	selected_skill = skill
-	if current_phase == Phase.MOVE and current_actor and current_actor.is_friendly:
+	if current_phase == Phase.MOVE:
 		_switch_to_attack_phase()
 	elif current_phase == Phase.ATTACK:
 		# RESTORED: re-route through _switch_to_attack_phase so move-style skills

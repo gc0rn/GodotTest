@@ -5,6 +5,10 @@ extends Control
 @onready var quick_battle_button: Button = $MainMenuContainer/QuickBattleButton
 
 func _ready() -> void:
+	var ai_player: CheckButton = $OptionsContainer/AIPlayer
+	ai_player.button_pressed = SquadManager.ai_player
+	ai_player.toggled.connect(func(enabled: bool): SquadManager.ai_player = enabled)
+
 	if main_menu_container:
 		main_menu_container.show()
 	if options_container:

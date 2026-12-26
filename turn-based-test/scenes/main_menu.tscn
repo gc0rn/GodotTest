@@ -47,17 +47,15 @@ text = "Exit
 
 [node name="OptionsContainer" type="VBoxContainer" parent="." unique_id=854389231]
 layout_mode = 0
-offset_left = 1182.0
+offset_left = 1130.0
 offset_top = 152.0
 offset_right = 1260.0
 offset_bottom = 210.0
 alignment = 1
 
-[node name="Label" type="Label" parent="OptionsContainer" unique_id=1734063659]
+[node name="AIPlayer" type="CheckButton" parent="OptionsContainer" unique_id=1734063659]
 layout_mode = 2
-text = "empty yet"
-horizontal_alignment = 1
-vertical_alignment = 1
+text = "AI player"
 
 [node name="BackButton" type="Button" parent="OptionsContainer" unique_id=296113783]
 layout_mode = 2
